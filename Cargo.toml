@@ -1,0 +1,15 @@
+[package]
+name = "devforge"
+version = "0.1.0"
+edition = "2021"
+description = "Dev environment orchestrator — docker, health checks, mprocs, custom commands via TOML config"
+license = "MIT"
+repository = "https://github.com/thesandybridge/devforge"
+keywords = ["xtask", "dev", "docker", "orchestrator"]
+categories = ["development-tools"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+ureq = "3"
+ctrlc = "3"
