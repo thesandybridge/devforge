@@ -102,3 +102,234 @@ fn parse_empty_config() {
     assert_eq!(config.dev.mprocs_config, "mprocs.yaml");
     assert!(config.commands.is_empty());
 }
+
+// --- TCP health check ---
+
+#[test]
+fn parse_tcp_health_check() {
+    let toml = r#"
+[[docker.health_checks]]
+name = "postgres"
+tcp = "localhost:5432"
+timeout = 10
+"#;
+    let config = Config::load(toml).unwrap();
+    let check = &config.docker.health_checks[0];
+    assert_eq!(check.name, "postgres");
+    assert_eq!(check.tcp.as_deref(), Some("localhost:5432"));
+    assert!(check.cmd.is_none());
+    assert!(check.url.is_none());
+    assert_eq!(check.timeout, 10);
+}
+
+#[test]
+fn tcp_health_check_default_timeout() {
+    let toml = r#"
+[[docker.health_checks]]
+name = "redis"
+tcp = "localhost:6379"
+"#;
+    let config = Config::load(toml).unwrap();
+    assert_eq!(config.docker.health_checks[0].timeout, 30);
+}
+
+// --- URL protocol validation ---
+
+#[test]
+fn reject_non_http_url_scheme() {
+    let toml = r#"
+[[docker.health_checks]]
+name = "bad"
+url = "ftp://localhost/file"
+"#;
+    let err = Config::load(toml).unwrap_err().to_string();
+    assert!(err.contains("http:// or https://"), "got: {err}");
+}
+
+#[test]
+fn reject_tcp_url_scheme() {
+    let toml = r#"
+[[docker.health_checks]]
+name = "bad"
+url = "tcp://localhost:5432"
+"#;
+    let err = Config::load(toml).unwrap_err().to_string();
+    assert!(err.contains("http:// or https://"), "got: {err}");
+}
+
+#[test]
+fn accept_http_url() {
+    let toml = r#"
+[[docker.health_checks]]
+name = "api"
+url = "http://localhost:3000/health"
+"#;
+    let config = Config::load(toml).unwrap();
+    assert_eq!(
+        config.docker.health_checks[0].url.as_deref(),
+        Some("http://localhost:3000/health")
+    );
+}
+
+#[test]
+fn accept_https_url() {
+    let toml = r#"
+[[docker.health_checks]]
+name = "api"
+url = "https://localhost:3000/health"
+"#;
+    let config = Config::load(toml).unwrap();
+    assert!(config.docker.health_checks[0].url.is_some());
+}
+
+// --- Mutual exclusivity ---
+
+#[test]
+fn reject_cmd_and_url_together() {
+    let toml = r#"
+[[docker.health_checks]]
+name = "conflict"
+cmd = ["echo", "hi"]
+url = "http://localhost:3000"
+"#;
+    let err = Config::load(toml).unwrap_err().to_string();
+    assert!(
+        err.contains("only one of cmd, url, or tcp"),
+        "got: {err}"
+    );
+}
+
+#[test]
+fn reject_cmd_and_tcp_together() {
+    let toml = r#"
+[[docker.health_checks]]
+name = "conflict"
+cmd = ["echo", "hi"]
+tcp = "localhost:5432"
+"#;
+    let err = Config::load(toml).unwrap_err().to_string();
+    assert!(
+        err.contains("only one of cmd, url, or tcp"),
+        "got: {err}"
+    );
+}
+
+#[test]
+fn reject_url_and_tcp_together() {
+    let toml = r#"
+[[docker.health_checks]]
+name = "conflict"
+url = "http://localhost:3000"
+tcp = "localhost:5432"
+"#;
+    let err = Config::load(toml).unwrap_err().to_string();
+    assert!(
+        err.contains("only one of cmd, url, or tcp"),
+        "got: {err}"
+    );
+}
+
+#[test]
+fn reject_all_three_together() {
+    let toml = r#"
+[[docker.health_checks]]
+name = "conflict"
+cmd = ["echo", "hi"]
+url = "http://localhost:3000"
+tcp = "localhost:5432"
+"#;
+    let err = Config::load(toml).unwrap_err().to_string();
+    assert!(
+        err.contains("only one of cmd, url, or tcp"),
+        "got: {err}"
+    );
+}
+
+#[test]
+fn reject_health_check_with_no_check_type() {
+    let toml = r#"
+[[docker.health_checks]]
+name = "empty"
+"#;
+    let err = Config::load(toml).unwrap_err().to_string();
+    assert!(
+        err.contains("must specify one of cmd, url, or tcp"),
+        "got: {err}"
+    );
+}
+
+// --- Runner config ---
+
+#[test]
+fn runner_mprocs_explicit() {
+    let toml = r#"
+[dev.runner]
+type = "mprocs"
+"#;
+    let config = Config::load(toml).unwrap();
+    assert!(matches!(config.dev.runner, Some(_)));
+}
+
+#[test]
+fn runner_shell() {
+    let toml = r#"
+[dev.runner]
+type = "shell"
+cmd = "npm run dev"
+"#;
+    let config = Config::load(toml).unwrap();
+    assert!(config.dev.runner.is_some());
+    let debug = format!("{:?}", config.dev.runner);
+    assert!(debug.contains("Shell"), "got: {debug}");
+    assert!(debug.contains("npm run dev"), "got: {debug}");
+}
+
+#[test]
+fn runner_none() {
+    let toml = r#"
+[dev.runner]
+type = "none"
+"#;
+    let config = Config::load(toml).unwrap();
+    let debug = format!("{:?}", config.dev.runner);
+    assert!(debug.contains("None"), "got: {debug}");
+}
+
+#[test]
+fn runner_shell_requires_cmd() {
+    let toml = r#"
+[dev.runner]
+type = "shell"
+"#;
+    assert!(Config::load(toml).is_err());
+}
+
+#[test]
+fn no_runner_block_infers_mprocs() {
+    let toml = r#"
+[dev]
+mprocs_config = "mprocs.yaml"
+"#;
+    let config = Config::load(toml).unwrap();
+    assert!(config.dev.runner.is_none());
+}
+
+#[test]
+fn runner_with_mprocs_config_backward_compat() {
+    let toml = r#"
+[dev]
+mprocs_config = "custom-mprocs.yaml"
+"#;
+    let config = Config::load(toml).unwrap();
+    assert_eq!(config.dev.mprocs_config, "custom-mprocs.yaml");
+    assert!(config.dev.runner.is_none());
+}
+
+#[test]
+fn runner_invalid_type() {
+    let toml = r#"
+[dev.runner]
+type = "docker"
+"#;
+    assert!(Config::load(toml).is_err());
+}

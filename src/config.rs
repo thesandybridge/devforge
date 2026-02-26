@@ -1,3 +1,4 @@
+use serde::de;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -40,18 +41,67 @@ fn default_compose_file() -> String {
     "docker-compose.yml".to_string()
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct HealthCheck {
     pub name: String,
-
-    #[serde(default)]
     pub cmd: Option<Vec<String>>,
-
-    #[serde(default)]
     pub url: Option<String>,
-
-    #[serde(default = "default_timeout")]
+    pub tcp: Option<String>,
     pub timeout: u64,
+}
+
+impl<'de> Deserialize<'de> for HealthCheck {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        struct Raw {
+            name: String,
+            #[serde(default)]
+            cmd: Option<Vec<String>>,
+            #[serde(default)]
+            url: Option<String>,
+            #[serde(default)]
+            tcp: Option<String>,
+            #[serde(default = "default_timeout")]
+            timeout: u64,
+        }
+
+        let raw = Raw::deserialize(deserializer)?;
+
+        let count = raw.cmd.is_some() as u8 + raw.url.is_some() as u8 + raw.tcp.is_some() as u8;
+        if count == 0 {
+            return Err(de::Error::custom(format!(
+                "health check '{}': must specify one of cmd, url, or tcp",
+                raw.name
+            )));
+        }
+        if count > 1 {
+            return Err(de::Error::custom(format!(
+                "health check '{}': only one of cmd, url, or tcp may be set",
+                raw.name
+            )));
+        }
+
+        if let Some(url) = &raw.url {
+            let lower = url.to_lowercase();
+            if !lower.starts_with("http://") && !lower.starts_with("https://") {
+                return Err(de::Error::custom(format!(
+                    "health check '{}': url must use http:// or https:// scheme, got: {}",
+                    raw.name, url
+                )));
+            }
+        }
+
+        Ok(HealthCheck {
+            name: raw.name,
+            cmd: raw.cmd,
+            url: raw.url,
+            tcp: raw.tcp,
+            timeout: raw.timeout,
+        })
+    }
 }
 
 fn default_timeout() -> u64 {
@@ -65,6 +115,9 @@ pub struct DevConfig {
 
     #[serde(default)]
     pub hooks: Vec<Hook>,
+
+    #[serde(default)]
+    pub runner: Option<RunnerConfig>,
 }
 
 impl Default for DevConfig {
@@ -72,12 +125,24 @@ impl Default for DevConfig {
         Self {
             mprocs_config: default_mprocs_config(),
             hooks: Vec::new(),
+            runner: None,
         }
     }
 }
 
 fn default_mprocs_config() -> String {
     "mprocs.yaml".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type")]
+pub enum RunnerConfig {
+    #[serde(rename = "mprocs")]
+    Mprocs,
+    #[serde(rename = "shell")]
+    Shell { cmd: String },
+    #[serde(rename = "none")]
+    None,
 }
 
 #[derive(Debug, Deserialize)]

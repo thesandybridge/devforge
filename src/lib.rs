@@ -69,13 +69,15 @@ fn cmd_dev(root: &std::path::Path, config: &Config) {
     docker::wait_for_health(root, &config.docker.health_checks);
     runner::run_hooks(root, &config.dev.hooks);
 
-    let status = runner::launch_mprocs(root, &config.dev);
+    let status = runner::launch_runner(root, &config.dev);
 
     docker::compose_down(root, &config.docker);
 
-    match status.code() {
-        Some(0) | None => {}
-        Some(code) => process::exit(code),
+    if let Some(status) = status {
+        match status.code() {
+            Some(0) | None => {}
+            Some(code) => process::exit(code),
+        }
     }
 }
 
