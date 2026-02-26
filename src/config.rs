@@ -4,7 +4,7 @@ use serde::Deserialize;
 #[derive(Debug, Deserialize)]
 pub struct Config {
     #[serde(default)]
-    pub env_files: Vec<String>,
+    pub env_files: Vec<EnvFile>,
 
     #[serde(default)]
     pub required_tools: Vec<String>,
@@ -17,6 +17,31 @@ pub struct Config {
 
     #[serde(default)]
     pub commands: Vec<CustomCommand>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EnvFile {
+    pub path: String,
+    pub template: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for EnvFile {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Simple(String),
+            Full { path: String, template: Option<String> },
+        }
+
+        match Raw::deserialize(deserializer)? {
+            Raw::Simple(path) => Ok(EnvFile { path, template: None }),
+            Raw::Full { path, template } => Ok(EnvFile { path, template }),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

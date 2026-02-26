@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0] - 2026-02-26
+
+### Features
+
+- **Env file templates** — `env_files` entries now support an object form with a `template` field. If the target file doesn't exist, devforge copies the template before running preflight checks. This eliminates the need for custom bootstrap logic in consumer xtask binaries.
+  ```toml
+  [[env_files]]
+  path = "safe-route/.env"
+  template = "safe-route/.env.example"
+  ```
+  Plain string entries (`env_files = [".env"]`) continue to work unchanged.
+
 ## [0.2.0] - 2026-02-26
 
 ### Features
@@ -28,5 +40,6 @@ Initial release.
 - `.env` file loading and required tool checks
 - `dev`, `infra`, and custom subcommands
 
+[0.3.0]: https://github.com/thesandybridge/devforge/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/thesandybridge/devforge/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/thesandybridge/devforge/releases/tag/v0.1.0

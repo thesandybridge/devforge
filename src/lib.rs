@@ -41,13 +41,41 @@ pub fn run() {
 }
 
 fn preflight(root: &std::path::Path, config: &Config) {
-    for file in &config.env_files {
-        env::check_file(&root.join(file));
+    // Copy templates before checking existence
+    for entry in &config.env_files {
+        if let Some(template) = &entry.template {
+            let target = root.join(&entry.path);
+            if !target.exists() {
+                let src = root.join(template);
+                if !src.exists() {
+                    env::fatal(&format!(
+                        "Template not found: {} (for {})",
+                        src.display(),
+                        entry.path,
+                    ));
+                }
+                fs::copy(&src, &target).unwrap_or_else(|e| {
+                    env::fatal(&format!(
+                        "Failed to copy {} \u{2192} {}: {e}",
+                        src.display(),
+                        target.display(),
+                    ));
+                });
+                env::log(&format!(
+                    "Copied {} \u{2192} {}",
+                    template, entry.path,
+                ));
+            }
+        }
+    }
+
+    for entry in &config.env_files {
+        env::check_file(&root.join(&entry.path));
     }
 
     // Load .env files (files without extension or with .env extension)
-    for env_file in &config.env_files {
-        let path = root.join(env_file);
+    for entry in &config.env_files {
+        let path = root.join(&entry.path);
         if path.exists() {
             let is_dotenv = path.extension().is_none()
                 || path.extension().is_some_and(|e| e == "env");

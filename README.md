@@ -15,7 +15,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-devforge = "0.2"
+devforge = "0.3"
 ```
 
 ```rust
@@ -91,6 +91,14 @@ required_tools = ["docker", "cargo", "node", "npm", "mprocs"]
 ```
 
 Files listed in `env_files` are loaded into the process environment if they have no extension or a `.env` extension (e.g. `.env`, `.env.local`).
+
+Entries can also use the object form with a `template` field. If the target file doesn't exist, devforge copies the template before running preflight checks:
+
+```toml
+[[env_files]]
+path = "safe-route/.env"
+template = "safe-route/.env.example"
+```
 
 ### `[docker]`
 

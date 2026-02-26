@@ -1,6 +1,6 @@
 [package]
 name = "devforge"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Dev environment orchestrator — docker, health checks, mprocs, custom commands via TOML config"
 license = "MIT"

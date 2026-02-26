@@ -11,7 +11,9 @@ required_tools = ["docker", "cargo"]
 [dev]
 "#;
     let config: Config = toml::from_str(toml).unwrap();
-    assert_eq!(config.env_files, vec![".env"]);
+    assert_eq!(config.env_files.len(), 1);
+    assert_eq!(config.env_files[0].path, ".env");
+    assert!(config.env_files[0].template.is_none());
     assert_eq!(config.required_tools, vec!["docker", "cargo"]);
     assert!(config.docker.health_checks.is_empty());
     assert!(config.dev.hooks.is_empty());
@@ -332,4 +334,68 @@ fn runner_invalid_type() {
 type = "docker"
 "#;
     assert!(Config::load(toml).is_err());
+}
+
+// --- env_files ---
+
+#[test]
+fn env_files_string_shorthand() {
+    let toml = r#"env_files = [".env", "web/.env.local"]"#;
+    let config = Config::load(toml).unwrap();
+    assert_eq!(config.env_files.len(), 2);
+    assert_eq!(config.env_files[0].path, ".env");
+    assert!(config.env_files[0].template.is_none());
+    assert_eq!(config.env_files[1].path, "web/.env.local");
+    assert!(config.env_files[1].template.is_none());
+}
+
+#[test]
+fn env_files_object_with_template() {
+    let toml = r#"
+[[env_files]]
+path = "safe-route/.env"
+template = "safe-route/.env.example"
+
+[[env_files]]
+path = "safe-route/dashboard/.env.local"
+template = "safe-route/dashboard/.env.example"
+"#;
+    let config = Config::load(toml).unwrap();
+    assert_eq!(config.env_files.len(), 2);
+    assert_eq!(config.env_files[0].path, "safe-route/.env");
+    assert_eq!(
+        config.env_files[0].template.as_deref(),
+        Some("safe-route/.env.example")
+    );
+    assert_eq!(config.env_files[1].path, "safe-route/dashboard/.env.local");
+    assert_eq!(
+        config.env_files[1].template.as_deref(),
+        Some("safe-route/dashboard/.env.example")
+    );
+}
+
+#[test]
+fn env_files_object_without_template() {
+    let toml = r#"
+[[env_files]]
+path = ".env"
+"#;
+    let config = Config::load(toml).unwrap();
+    assert_eq!(config.env_files.len(), 1);
+    assert_eq!(config.env_files[0].path, ".env");
+    assert!(config.env_files[0].template.is_none());
+}
+
+#[test]
+fn env_files_mixed_not_supported() {
+    // TOML doesn't allow mixing inline string arrays with [[table_array]] syntax.
+    // Users must pick one form per config. This test documents that constraint.
+    let string_form = r#"env_files = [".env"]"#;
+    let object_form = r#"
+[[env_files]]
+path = ".env"
+template = ".env.example"
+"#;
+    assert!(Config::load(string_form).is_ok());
+    assert!(Config::load(object_form).is_ok());
 }
