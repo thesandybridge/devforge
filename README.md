@@ -15,7 +15,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-devforge = "0.1"
+devforge = "0.2"
 ```
 
 ```rust
@@ -49,7 +49,7 @@ timeout = 30
 
 [[docker.health_checks]]
 name = "redis"
-url = "http://localhost:6379"
+tcp = "localhost:6379"
 timeout = 15
 
 [dev]
@@ -74,7 +74,7 @@ cargo xtask infra   # Docker only (Ctrl+C to stop)
 
 | Command | Description |
 |---------|-------------|
-| `dev` | Preflight checks, docker compose up, health checks, pre-launch hooks, mprocs TUI. Docker tears down automatically on exit. |
+| `dev` | Preflight checks, docker compose up, health checks, pre-launch hooks, process runner. Docker tears down automatically on exit. |
 | `infra` | Docker compose up + health checks. Blocks until Ctrl+C, then tears down. |
 | Custom | Any `[[commands]]` entry defined in your TOML. |
 
@@ -101,7 +101,7 @@ compose_file = "docker-compose.yml"  # default
 
 ### `[[docker.health_checks]]`
 
-Two types of health checks:
+Three types of health checks (exactly one of `cmd`, `url`, or `tcp` must be set):
 
 **Command-based** -- runs a command, success = exit code 0:
 ```toml
@@ -111,7 +111,7 @@ cmd = ["docker", "compose", "exec", "-T", "postgres", "pg_isready", "-U", "myuse
 timeout = 30  # seconds, default 30
 ```
 
-**URL-based** -- HTTP GET, success = 2xx response:
+**URL-based** -- HTTP GET, success = 2xx response (must use `http://` or `https://`):
 ```toml
 [[docker.health_checks]]
 name = "minio"
@@ -119,7 +119,19 @@ url = "http://localhost:9000/minio/health/live"
 timeout = 30
 ```
 
-Health checks poll every 1 second until success or timeout.
+**TCP-based** -- connects to a TCP socket, success = connection established:
+```toml
+[[docker.health_checks]]
+name = "redis"
+tcp = "localhost:6379"
+timeout = 30
+```
+
+Health checks poll every 1 second until success or timeout. On failure, the error includes the service name, check type, and specific reason:
+
+```
+[devforge] ✗ health check failed: postgres (cmd: docker compose exec ...) — exit code 1: could not connect
+```
 
 ### `[dev]`
 
@@ -128,9 +140,28 @@ Health checks poll every 1 second until success or timeout.
 mprocs_config = "mprocs.yaml"  # default
 ```
 
+### `[dev.runner]`
+
+Controls which process manager the `dev` command uses. Defaults to mprocs if omitted.
+
+```toml
+# Explicit mprocs (same as omitting the block entirely)
+[dev.runner]
+type = "mprocs"
+
+# Run an arbitrary shell command instead of mprocs
+[dev.runner]
+type = "shell"
+cmd = "npm run dev"
+
+# No process manager — just run hooks, then block until Ctrl+C
+[dev.runner]
+type = "none"
+```
+
 ### `[[dev.hooks]]`
 
-Hooks run before mprocs launches. They execute via `sh -c`.
+Hooks run before the process runner launches. They execute via `sh -c`.
 
 ```toml
 [[dev.hooks]]
@@ -171,9 +202,9 @@ Health checks (poll until ready or timeout)
 Pre-launch hooks (conditional)
     |
     v
-mprocs --config mprocs.yaml  (interactive TUI)
+Process runner (mprocs TUI / shell cmd / Ctrl+C wait)
     |
-    v  (on exit / Ctrl+q)
+    v  (on exit)
 docker compose down
 ```
 
